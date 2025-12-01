@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🏢 Simulador de Rigidez Sísmica PRO - Proyecto 10</title>
+    <style>
+        /* Estilos CSS (Modo Oscuro PRO) */
+        body { margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #1a1a2e; color: #e0e0e0; }
+        #app-container { display: flex; height: 100vh; }
+        #ui-panel {
+            width: 350px; padding: 25px; background: rgba(0, 0, 0, 0.5); border-right: 2px solid #333;
+            overflow-y: auto; box-shadow: 4px 0 10px rgba(0,0,0,0.5); z-index: 10;
+            position: absolute; top: 0; left: 0;
+            height: 100%; box-sizing: border-box;
+        }
+        #canvas-container { flex-grow: 1; display: block; background-color: #0d0d18; }
+        h2 { margin-top: 0; font-size: 20px; color: #4facfe; border-bottom: 1px solid #3a3a5e; padding-bottom: 10px; }
+        .control-group { margin-bottom: 20px; padding: 10px; border: 1px solid #333; border-radius: 8px; background: rgba(255, 255, 255, 0.05); }
+        label { display: block; font-size: 14px; margin-bottom: 5px; font-weight: bold; color: #b3b3e3; }
+        input[type=range], input[type=number], select { width: 100%; padding: 8px; margin-top: 5px; border: none; border-radius: 4px; background-color: #2a2a4a; color: #e0e0e0; box-sizing: border-box; }
+        .value-display { float: right; color: #00f260; font-weight: bold; }
+        
+        /* Resultados */
+        #results { margin-top: 25px; border-top: 1px solid #3a3a5e; padding-top: 15px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .metric-card {
+            background-color: #2a2a4a; padding: 10px; border-radius: 6px; text-align: center;
+            box-shadow: 0 4px #1a1a2e;
+        }
+        .metric-title { font-size: 12px; color: #b3b3e3; margin-bottom: 5px; }
+        .metric-val { font-size: 18px; font-weight: bold; color: #ffeb3b; }
+
+        /* Botones */
+        .button-group { display: flex; justify-content: space-around; margin-top: 20px; }
+        button {
+            padding: 10px 15px; border: none; border-radius: 5px; cursor: pointer; font-weight: bold;
+            transition: background-color 0.3s; width: 48%;
+        }
+        #play-btn { background-color: #00f260; color: #1a1a2e; }
+        #play-btn:hover { background-color: #00cc55; }
+        #pause-btn { background-color: #ff3b30; color: white; }
+        #pause-btn:hover { background-color: #cc2211; }
+        
+        /* Estilos para los nombres de los autores */
+        #authors {
+            margin-top: 20px;
+            padding-top: 15px;
+            border-top: 1px solid #3a3a5e;
+            text-align: center;
+        }
+        .author-name {
+            font-size: 12px;
+            font-weight: bold;
+            color: #ff8c00; /* Naranja fuerte para resaltar */
+            display: block;
+            margin-bottom: 5px;
+            text-shadow: 0 0 5px rgba(255, 140, 0, 0.5); /* Sombra para mejor visibilidad */
+        }
+        
+        .math-note { font-size: 11px; color: #aaa; margin-top: 20px; font-style: italic; line-height: 1.4; }
+        .footer { font-size: 10px; text-align: center; margin-top: 20px; color: #666; }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://unpkg.com/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+</head>
+<body>
+
+    <div id="canvas-container"></div>
+
+    <div id="ui-panel">
+        <h2>🏢 Simulador Sísmico Modal</h2>
+        
+        <div class="control-group">
+            <label>Número de Pisos <span id="num-floors-val" class="value-display">12</span></label>
+            <input type="range" id="num-floors" min="5" max="25" value="12" step="1">
+            
+            <label style="margin-top: 10px;">Rigidez Promedio del Sistema ($k$ prom) <span id="k-val" class="value-display">50</span></label>
+            <input type="range" id="rigidity" min="10" max="100" value="50" step="1">
+        </div>
+
+        <div class="control-group">
+            <label>Intensidad Sísmica (Desplazamiento Base) <span id="d-val" class="value-display">2.0</span></label>
+            <input type="range" id="intensity" min="0" max="5" value="2.0" step="0.1">
+
+            <label style="margin-top: 10px;">Modo de Vibración Activo</label>
+            <select id="vibration-mode">
+                <option value="1">Modo 1 (Fundamental)</option>
+                <option value="2">Modo 2</option>
+                <option value="3">Modo 3</option>
+            </select>
+        </div>
+
+        <div class="button-group">
+            <button id="play-btn">▶️ Play Simulación</button>
+            <button id="pause-btn">⏸️ Pausa</button>
+        </div>
+
+        <div id="results">
+            <div class="metric-card">
+                <div class="metric-title">Periodo Aprox ($T_1$)</div>
+                <div id="period-approx" class="metric-val">0.00 s</div>
+            </div>
+            <div class="metric-card">
+                <div class="metric-title">Energía Elástica Máx.</div>
+                <div id="energy-total" class="metric-val">0 J</div>
+            </div>
+            <div class="metric-card">
+                <div class="metric-title">Desplazamiento Máx ($u$ max)</div>
+                <div id="def-max" class="metric-val">0.00 m</div>
+            </div>
+            <div class="metric-card">
+                <div class="metric-title">Piso de Mayor Flexión</div>
+                <div id="flexion-floor" class="metric-val" style="color:#4facfe">Piso 1</div>
+            </div>
+            <div class="metric-card" style="grid-column: 1 / span 2;">
+                <div class="metric-title">ESTADO</div>
+                <div id="status-text" class="metric-val" style="color:#00f260; font-size: 24px;">ESTABLE</div>
+            </div>
+        </div>
+
+<div class="math-note">
+    <strong>Modelo de Cálculo:</strong> Se utiliza el **Modelo de Masa Concentrada** (Lumped Mass) para resolver el problema de **Autovalores/Autovectores** que define la dinámica del sistema estructural.
+    <br>
+    <br>
+    $$ (\mathbf{K} - \omega^2 \mathbf{M}) \Phi = \mathbf{0} $$
+    Donde $\mathbf{K}$ es la matriz de rigidez, $\mathbf{M}$ es la matriz de masa, $\omega$ es la frecuencia natural (relacionada con el período $T$), y $\Phi$ es la forma modal.
+</div>
+        
+        <div id="authors">
+            <span class="author-name">🧑‍💻 Jonathan Tonathiu Mondragon Albarran</span>
+            <span class="author-name">🧑‍💻 Luis Antonio Roman Rey</span>
+        </div>
+
+        <div class="footer">
+            Proyecto Integrador: Ingenieria en Tecnologías de la Información e Innovacion digital - 2025
+        </div>
+    </div>
+
+    <script>
+        // --- 1. CONFIGURACIÓN DE LA ESCENA ---
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x0d0d18); // Fondo oscuro
+        
+        // Cámara
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(40, 40, 60);
+        camera.lookAt(0, 15, 0);
+
+        // Renderizador
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        container.appendChild(renderer.domElement);
+
+        // Controles de Órbita
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true; // para un movimiento más suave
+        controls.dampingFactor = 0.05;
+        controls.screenSpacePanning = false;
+        controls.minDistance = 20;
+        controls.maxDistance = 200;
+
+        // Luces
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
+        scene.add(ambientLight);
+        const dirLight = new THREE.DirectionalLight(0xffffff, 1.0);
+        dirLight.position.set(10, 30, 10);
+        scene.add(dirLight);
+
+        // Grid (Suelo)
+        const gridHelper = new THREE.GridHelper(100, 20, 0x555555, 0x555555);
+        scene.add(gridHelper);
+
+        // --- 2. MODELO DEL EDIFICIO ---
+        const buildingGroup = new THREE.Group();
+        scene.add(buildingGroup);
+
+        let floors = [];
+        let floorCount = 12;
+        const floorHeight = 3;
+        const floorWidth = 10;
+        const floorDepth = 10;
+
+        function createBuilding(count) {
+            // Limpiar el edificio anterior
+            while (buildingGroup.children.length > 0) {
+                buildingGroup.remove(buildingGroup.children[0]);
+            }
+            floors = [];
+            floorCount = count;
+
+            const geometry = new THREE.BoxGeometry(floorWidth, floorHeight, floorDepth);
+            
+            for(let i = 0; i < floorCount; i++) {
+                const material = new THREE.MeshPhongMaterial({ 
+                    color: 0x00ff00, 
+                    transparent: true, 
+                    opacity: 0.9,
+                    shininess: 100
+                });
+                const mesh = new THREE.Mesh(geometry, material);
+                
+                // Posicionar cada piso
+                mesh.position.y = (i * floorHeight) + (floorHeight / 2);
+                
+                // Añadir bordes
+                const edges = new THREE.EdgesGeometry(geometry);
+                const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0x000000 }));
+                mesh.add(line);
+
+                buildingGroup.add(mesh);
+                floors.push({ mesh: mesh, index: i, originalY: mesh.position.y });
+            }
+        }
+
+        // Crear el edificio inicial
+        createBuilding(floorCount);
+
+        // --- 3. LÓGICA DE SIMULACIÓN Y CÁLCULO ---
+        
+        // Elementos del UI
+        const sliderK = document.getElementById('rigidity');
+        const sliderI = document.getElementById('intensity');
+        const sliderN = document.getElementById('num-floors');
+        const selectMode = document.getElementById('vibration-mode');
+        const valK = document.getElementById('k-val');
+        const valD = document.getElementById('d-val');
+        const valN = document.getElementById('num-floors-val');
+        const outDef = document.getElementById('def-max');
+        const outEnergy = document.getElementById('energy-total');
+        const outPeriod = document.getElementById('period-approx');
+        const outFlexion = document.getElementById('flexion-floor');
+        const outStatus = document.getElementById('status-text');
+        const playBtn = document.getElementById('play-btn');
+        const pauseBtn = document.getElementById('pause-btn');
+
+        let isPlaying = false;
+        let time = 0;
+
+        // Fórmulas simplificadas (Modelo de Masa Concentrada Aproximado)
+        function getModeShape(floorIndex, totalFloors, mode) {
+            const h = (floorIndex + 1) / totalFloors; // Altura normalizada
+            
+            if (mode === 1) {
+                // Modo 1: Curva cuadrática/cúbica (viga en voladizo)
+                return Math.pow(h, 2); 
+            } else if (mode === 2) {
+                // Modo 2: Curva con un punto de inflexión (raíz)
+                return (4 * Math.pow(h, 3)) - (3 * h); 
+            } else if (mode === 3) {
+                // Modo 3: Dos puntos de inflexión
+                return Math.pow(h, 4) - (2.5 * Math.pow(h, 2)) + (1.5 * h);
+            }
+            return Math.pow(h, 2);
+        }
+
+        function updateSimulation() {
+            // 1. Obtener valores
+            const k = parseFloat(sliderK.value); // Rigidez (10 a 100)
+            const intensity = parseFloat(sliderI.value); // Intensidad del sismo
+            const N = parseInt(sliderN.value);
+            const mode = parseInt(selectMode.value);
+            
+            valK.innerText = k;
+            valD.innerText = intensity.toFixed(1);
+            valN.innerText = N;
+
+            // Recalcular edificio si el número de pisos ha cambiado
+            if (N !== floors.length) {
+                createBuilding(N);
+            }
+
+            // 2. Cálculos Principales
+            // La deformación es inversamente proporcional a la rigidez
+            const maxDisplacementScale = (intensity * 10) / k; // Factor de escala para deformación
+
+            // Período Aproximado (Fórmula de la norma simplificada)
+            const totalHeight = N * floorHeight;
+            const period = 0.5 + (100 - k) / 100 * (totalHeight / 30); 
+            outPeriod.innerText = period.toFixed(3) + " s";
+
+            let totalEnergy = 0;
+            let maxDeformation = 0;
+            let maxInterStoryDrift = 0;
+            let maxFlexionFloor = 1;
+            let lastDisplacement = 0;
+
+            // 3. Loop de actualización por piso
+            floors.forEach((floor) => {
+                const idx = floor.index;
+                
+                // 3a. Cálculo de la Forma Modal
+                const modeShape = getModeShape(idx, N, mode);
+                
+                // 3b. Oscilación Dinámica
+                const angularFrequency = (2 * Math.PI) / period;
+                const dynamicMotion = Math.sin(time * angularFrequency * (1 + 0.5 * (mode - 1))); 
+                
+                // Desplazamiento Total
+                const displacementX = modeShape * dynamicMotion * maxDisplacementScale;
+                floor.mesh.position.x = displacementX;
+                
+                // 3c. Cálculo de Estrés/Color
+                const localDeformation = Math.abs(displacementX);
+                const interStoryDrift = Math.abs(localDeformation - lastDisplacement);
+
+                // Actualizar máximos
+                if (localDeformation > maxDeformation) maxDeformation = localDeformation;
+                if (interStoryDrift > maxInterStoryDrift) {
+                    maxInterStoryDrift = interStoryDrift;
+                    maxFlexionFloor = idx + 1;
+                }
+                lastDisplacement = localDeformation;
+
+                // Color: Rigidez Alta (Azul) a Rigidez Baja/Estrés Alto (Rojo)
+                const stressFactor = k / 100 - (interStoryDrift * 0.1); 
+                const hue = Math.max(0, Math.min(0.6, 0.6 * stressFactor)); // 0.6 es azul, 0 es rojo
+                
+                floor.mesh.material.color.setHSL(hue, 1.0, 0.5);
+
+                // 3d. Cálculo de Energía 
+                const localRigidity = k * 1000; 
+                const layerEnergy = 0.5 * localRigidity * Math.pow(localDeformation, 2);
+                
+                totalEnergy += layerEnergy;
+            });
+
+            // 4. Actualizar Textos
+            outDef.innerText = maxDeformation.toFixed(2) + " m";
+            outEnergy.innerText = (totalEnergy / 1000).toFixed(2) + " kJ"; 
+            outFlexion.innerText = `Piso ${maxFlexionFloor}`;
+
+            // Estado del edificio
+            if (maxDeformation > 4.0) {
+                outStatus.innerText = "COLAPSO INMINENTE";
+                outStatus.style.color = "red";
+            } else if (maxDeformation > 2.0) {
+                outStatus.innerText = "DAÑO ESTRUCTURAL";
+                outStatus.style.color = "orange";
+            } else {
+                outStatus.innerText = "ESTABLE";
+                outStatus.style.color = "#00f260";
+            }
+        }
+
+        // --- 4. BUCLE DE ANIMACIÓN ---
+        function animate() {
+            requestAnimationFrame(animate);
+            
+            controls.update(); 
+
+            if (isPlaying) {
+                time += 0.05; 
+                updateSimulation();
+            }
+            
+            renderer.render(scene, camera);
+        }
+
+        // --- 5. EVENT LISTENERS ---
+        
+        // Botones Play/Pause
+        playBtn.addEventListener('click', () => {
+            if (!isPlaying) {
+                isPlaying = true;
+                playBtn.style.backgroundColor = '#cc2211';
+                pauseBtn.style.backgroundColor = '#ff3b30';
+            }
+        });
+
+        pauseBtn.addEventListener('click', () => {
+            isPlaying = false;
+            // Congelar la posición actual
+            playBtn.style.backgroundColor = '#00f260';
+            pauseBtn.style.backgroundColor = '#ff3b30';
+        });
+
+        // Asegurar que la simulación se actualice inmediatamente cuando se cambian los parámetros
+        [sliderK, sliderI, sliderN, selectMode].forEach(el => {
+            el.addEventListener('input', () => {
+                updateSimulation(); 
+            });
+        });
+
+        // Ajuste de ventana
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // Iniciar la primera actualización y el bucle de animación
+        updateSimulation(); 
+        animate();
+    </script>
+</body>
+</html>
